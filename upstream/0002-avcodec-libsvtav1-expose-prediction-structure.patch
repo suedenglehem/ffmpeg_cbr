@@ -1,0 +1,57 @@
+From bd9ecd48f27cdca6c523041d7f0a77b10abd4d2b Mon Sep 17 00:00:00 2001
+From: andrei <andrei.k.gml@gmail.com>
+Date: Tue, 08 Dec 2026 20:27:15 +0100
+Subject: [PATCH 2/2] avcodec/libsvtav1: expose prediction-structure
+
+SVT-AV1 rejects CBR rate control (rc=2) unless the prediction structure
+is LOW_DELAY, but svt_av1_enc_parse_parameter() exposes no token for it,
+so SVT-AV1 CBR cannot be configured through this wrapper at all.
+Special-case "prediction-structure" in the svtav1-params dictionary and
+set the config field directly (0=ALL_INTRA, 1=LOW_DELAY, 2=RANDOM_ACCESS),
+mirroring the values in EbAvPredictionStructure.
+
+Tested by applying and compiling (no warnings) against git master
+21e6c1f57d.
+
+Signed-off-by: andrei <andrei.k.gml@gmail.com>
+
+---
+ doc/encoders.texi      | 3 +++
+ libavcodec/libsvtav1.c | 7 +++++++
+ 2 files changed, 10 insertions(+)
+
+diff --git a/doc/encoders.texi b/doc/encoders.texi
+index 605638e040..d55c4849e7 100644
+--- a/doc/encoders.texi
++++ b/doc/encoders.texi
+@@ -1997,6 +1997,9 @@ Set log2 of the number of columns of tiles to use (0-4).
+ @item svtav1-params
+ Set SVT-AV1 options using a list of @var{key}=@var{value} pairs separated
+ by ":". See the SVT-AV1 encoder user guide for a list of accepted parameters.
++In addition, @code{prediction-structure} (@code{0}=ALL_INTRA,
++@code{1}=LOW_DELAY, @code{2}=RANDOM_ACCESS) selects the prediction structure;
++CBR rate control (@code{rc=2}) requires @code{prediction-structure=1}.
+ 
+ @end table
+ 
+diff --git a/libavcodec/libsvtav1.c b/libavcodec/libsvtav1.c
+index b7877203fc..a5de83ad61 100644
+--- a/libavcodec/libsvtav1.c
++++ b/libavcodec/libsvtav1.c
+@@ -371,6 +371,13 @@ static int config_enc_params(EbSvtAv1EncConfiguration *param,
+ 
+ #if SVT_AV1_CHECK_VERSION(0, 9, 1)
+     while ((en = av_dict_iterate(svt_enc->svtav1_opts, en))) {
++        /* SVT-AV1's parameter parser does not expose pred_structure, yet CBR
++         * rate control (rc=2) is rejected unless it is LOW_DELAY. Set the
++         * config field directly from the svtav1-params dictionary. */
++        if (!strcmp(en->key, "prediction-structure")) {
++            param->pred_structure = atoi(en->value);
++            continue;
++        }
+         EbErrorType ret = svt_av1_enc_parse_parameter(param, en->key, en->value);
+         if (ret != EB_ErrorNone) {
+             int level = (avctx->err_recognition & AV_EF_EXPLODE) ? AV_LOG_ERROR : AV_LOG_WARNING;
+-- 
+2.43.0
+

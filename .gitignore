@@ -1,0 +1,15 @@
+# heavy local artifacts — not for git
+# build/: compiled ffmpeg binaries + bundled libs (see build/README)
+build/
+# work/: intermediate build/test scratch
+work/
+# results/: matrix run outputs (~2G of .ts)
+results/
+# src_clips/: test input clips (cut/motion/static.mkv, audio.m4a)
+src_clips/
+
+# test.sh outputs + stray measure dumps
+/*_old_cbr.ts
+/*_new_cbr.ts
+/*.m01.json
+__pycache__/

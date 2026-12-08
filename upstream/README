@@ -1,0 +1,69 @@
+Upstream submission kit — generated 2026-12-08, NOT SENT.
+
+0001  avformat/mpegts: cbr_hold (the CBR fix)      + doc/muxers.texi entry
+0002  avcodec/libsvtav1: prediction-structure       + doc/encoders.texi entry
+
+Verified: git apply --check OK; no added lines >80 cols;
+tools/check_commit_msg.sh OK (messages extracted to /tmp/msg{1,2}.txt);
+default-path byte-identical regression re-verified (remux md5 68cc971d…).
+Shipped build = results/rbase4 (hold=0) + results/final4 (hold=100) matrices,
+encoded with the README's recommended recipes (reproducible); 54/54
+mux+measure+bit-exact-copy-remux clean; video-forced decode (`-map 0:v`)
+36/36 on h264/h265 both arms — AV1-in-TS has no codec mapping in FFmpeg's
+TS demuxer (fails identically with cbr_hold=0: upstream gap, not this
+patch), AV1 ES verified preserved bit-exact by extraction md5 — re-measured
+2026-12-08 on a binary built from the submission base
+(the decode sweep + real-footage tests caught and killed three bugs: same-ts
+duplicate PES from splitting, queue-cap reordering, and null-padding
+double-counting held payload — all fixed, see HANDOFF). The patch message's
+stats are final4's: 20 well-sized configs, −41% mean per-config, 19/20
+improve, and the ONE regression (undersized-headroom case) is stated openly
+in the message — do not "tidy" that honesty away. Queue-cap path tested with a
+5x overshoot (warns once, flushes in order, passes through, completes clean).
+Real footage (20 s x264+aac @ muxrate 4M): size 100.08%, p95 1.13%, clean
+decode. Hold sweep (50/100/200/500, older recipe) supports 100 as optimum.
+
+To send (requires ffmpeg-devel subscription — post unsubscribed bounces):
+  # 0. one-time setup on this box: git-send-email is NOT installed here
+  #    (package `git-email` is available in apt; sudo needed — run
+  #    `sudo apt-get install -y git-email` yourself).
+  # 1. dry run (no mail leaves the machine; check headers/threading):
+  git send-email --dry-run --to=ffmpeg-devel@ffmpeg.org --suppress-cc=all \
+      --from='andrei <andrei.k.gml@gmail.com>' upstream/0001-*.patch upstream/0002-*.patch
+  #    (dry-run EXECUTED 2026-12-08 with git-send-email 2.43.0: both
+  #    messages Result: OK, threading headers correct. git-email is now
+  #    installed on this box.)
+  # 2. real send. Gmail needs an app password (account password fails); put
+  #    credentials in ~/.git-credentials or use --smtp-user + prompt. NOTE:
+  #    the password prompt needs an interactive terminal — run this from a
+  #    real shell, not via a non-tty harness:
+  git send-email --to=ffmpeg-devel@ffmpeg.org --suppress-cc=all \
+      --from='andrei <andrei.k.gml@gmail.com>' \
+      --smtp-server=smtp.gmail.com --smtp-port=587 \
+      --smtp-user=andrei.k.gml@gmail.com \
+      upstream/0001-*.patch upstream/0002-*.patch
+  # Cover letter text is pre-drafted in upstream/cover.txt — either use
+  # git send-email --compose (paste it as the cover message) or send the
+  # two patches alone; both are acceptable on ffmpeg-devel.
+Expect review on patch 1 (new muxer option + policy: the maintainers may
+want cbr_hold opt-in semantics or a muxer flag instead — it changes
+nothing by default, which is the strong point). Patch 2 is a small fix,
+likely accepted as-is; cross-reference the SVT-AV1 user guide rc=2
+LOW_DELAY requirement if asked.
+
+Base (verified 2026-12-08): both mboxes apply CLEAN on vanilla FFmpeg master
+21e6c1f57dddf976a441c05c89b3275727821af6 (git worktree + git apply --check).
+Patch 1 was rebased onto vanilla (the fork tree lags master: upstream added
+stream_groups fields in MpegTSWriteStream right where the queue fields go —
+trivial both-sides conflict resolved by keeping both; my code is byte-identical
+fork vs vanilla, verified by added-line multiset + symbol counts). Patch 2
+applies as-is (fork-only roi_side work in libsvtav1.c is far from the hunks).
+Do NOT regenerate patch 1 from `git diff` in the fork tree — that reintroduces
+stale context. If patch 1 must be regenerated, do the worktree + git apply -3
+rebase flow and re-verify apply on a vanilla worktree.
+Deeper verification (all pass, 2026-12-08): full `git am` of both mboxes on a
+vanilla worktree (not just `apply --check`); `git apply --whitespace=error-all`
+clean; patched `libavformat/mpegtsenc.o` + `libavcodec/libsvtav1.o` COMPILE
+WITH ZERO WARNINGS on vanilla (worktree configured with the same library flags
+as the fork build); both messages pass `tools/check_commit_msg.sh` and state
+the tested base sha.

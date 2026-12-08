@@ -1,0 +1,41 @@
+Subject: [PATCH 0/2] MPEG-TS CBR shaping (cbr_hold) + SVT-AV1 CBR enabler
+
+This series came out of studying MPEG-TS CBR output at 1-10 Mbps with
+H.264/H.265/AV1 payloads. Two independent patches:
+
+1) avformat/mpegts: add cbr_hold.  With muxrate set, the muxer is CBR
+   in one direction only: null stuffing pads the wire up to muxrate,
+   but payload bursts pass through uncapped, and the default max_delay
+   (700 ms) prefills timestamps so receivers must budget ~700 ms of
+   muxrate before media even starts.  cbr_hold (ms, default 0 = today's
+   behaviour exactly, verified byte-identical) caps that prefill and
+   holds payload that would lead the media clock, releasing it in order
+   as whole PES packets when the budget recovers.  One access unit
+   always stays one PES, timestamps are never rewritten, per-PID order
+   is never broken; the queue is bounded per stream and past the bound
+   it flushes then passes through, so the muxer never stalls, drops or
+   reorders.  On 20 well-sized configs the receiver buffer swing drops
+   by 41% on average (19 of 20 improve; the one that does not runs
+   encoder bursts at ~1.3x muxrate and is stated openly in the patch
+   message).  Outputs demux/re-mux bit-exactly; H.264/H.265 decode
+   clean; AV1 ES is preserved bit-exact (note: FFmpeg's MPEG-TS
+   demuxer carries no AV1 codec mapping at all today, so AV1-in-TS is
+   not decodable by FFmpeg with or without this option).
+
+2) avcodec/libsvtav1: expose prediction-structure.  SVT-AV1 refuses
+   CBR rate control (rc=2) unless the prediction structure is
+   LOW_DELAY, and the wrapper exposes no token to set it - so SVT-AV1
+   CBR is currently unreachable through FFmpeg.  Small fix; found
+   while building the test matrix for patch 1.
+
+Known encoder-side limits encountered during the study, for context
+(and explicitly NOT addressed here): x265's `fast` preset RC
+overshoots strict-cbr targets badly on scene-cut content (veryfast /
+medium are fine), and SVT-AV1's CBR has no hard VBV clamp so extreme
+noise content overshoots regardless of buffer settings.  When the
+encoder tracks muxrate, cbr_hold delivers the improvement above.
+
+Both patches based on and compile-tested against master 21e6c1f57d.
+They are independent; either can be taken alone.
+
+andrei
