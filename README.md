@@ -153,7 +153,9 @@ motion_new_cbr.ts         100.31%           [0,100]      21
   **both** rows → the patch doesn't change the rate, only *when* bytes land.
 - `skew_ms[min,max]`: how far a packet's arrival drifts ahead/behind perfect
   pacing = the receiver buffer you must afford. Old spans ~600 ms (bursts then
-  gaps); new sits inside one `hold` window → that is the entire point.
+  gaps); new sits near `[-hold, +hold]` → that is the entire point. On
+  scene-cut-heavy content the late end can reach ~-260 ms: a scene-change IDR
+  is one huge PES and the hold queue releases a PES whole, never mid-unit.
 - `pcr_ms` (`pcr_gap_max_ms`): largest PCR gap; < 100 ms = MPEG-TS spec-legal.
 
 Caveats: encodes overwrite existing outputs (`-y`); x264 is not

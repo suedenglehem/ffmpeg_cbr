@@ -74,4 +74,5 @@ print('%-24s %7.2f%% [%d,%d]%13s%d' % (name, d['size_over_expected_pct'], d['ske
 done
 echo
 echo "Both files have the SAME average wire rate; compare the skew column —"
-echo "OLD needs ~700 ms of receiver buffer, NEW should sit within ~[$((-HOLD-20)),${HOLD}] ms."
+echo "OLD needs ~700 ms of receiver buffer, NEW within ~[$((-3*HOLD-60)),${HOLD}] ms"
+echo "(scene-cut content: a giant IDR PES releases as one unit -> late end ~2.5x hold)."
