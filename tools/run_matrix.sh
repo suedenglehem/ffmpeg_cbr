@@ -4,8 +4,9 @@
 # MUX_EXTRA: extra muxer args (unquoted, word-split), e.g. "-cbr_hold 100"
 set -u
 F=$1; OUT=$2; TAG=$3; MUX_EXTRA="${4:-}"
-M=/home/USER/cbr/cbr/tools/tsmeasure.py
-SRC=/home/USER/cbr/cbr/src_clips
+SELF="$(cd "$(dirname "$0")" && pwd)"
+M="$SELF/tsmeasure.py"
+SRC="${SRC_DIR:-$SELF/../src_clips}"
 mkdir -p "$OUT" "$SRC"
 
 # ---------- source clips (generated once) ----------

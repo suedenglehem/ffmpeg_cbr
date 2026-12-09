@@ -11,7 +11,7 @@
    2×700 ms and lets PCR lag media by 700 ms. Receiver buffer demand is ~700 ms of
    muxrate (~875 KB @ 4 M) and the muxer adds 1.4 s of latency to every stream.
 
-## The fix (patched in `/home/USER/cbr/ffmpeg-docker/ffmpeg-src`)
+## The fix (patches in `upstream/`, applied on vanilla FFmpeg master)
 New muxer option: `-cbr_hold <ms>` (default 0 = upstream behavior).
 - Clamps the implicit band: `max_delay = min(max_delay, hold)` — nulls pace the wire
   continuously, prefill shrinks to 2×hold.
@@ -106,24 +106,21 @@ verified). Out of scope, stated openly: encoders that themselves exceed muxrate
 (x265 `fast`-preset RC, SVT-AV1's VBV-less BRC) — handled by the headroom rule
 and the honest passthrough path, not by the muxer.
 
-## Try it yourself (test binaries ready on this box)
+## Try it yourself
 
-Off this machine, use the [v1 release](https://github.com/suedenglehem/ffmpeg_cbr/releases/tag/cbr-hold-v1): the same submission-base build as fully static single binaries (no runtime deps at all).
+Get the [v1 release](https://github.com/suedenglehem/ffmpeg_cbr/releases/tag/cbr-hold-v1) — fully static ffmpeg+ffprobe (vanilla master + the 2 patches), no runtime deps. Unpack, then:
 
 ```
-FF=/home/USER/cbr/cbr/build/ffmpeg   # vanilla-master + the 2 patches (submission-base);
-                        # dynamically linked (needs this box's codec libs) — for a
-                        # portable build use the release bundle, or ./build/fork/ffmpeg
-                        # (libs bundled, rpath set — runs without LD_LIBRARY_PATH)
-SRC=/home/USER/cbr/cbr/src_clips   # cut.mkv (10 s scene-cut), motion.mkv, static.mkv, audio.m4a
+FF=./ffmpeg
+SRC=your_clips   # any video; a scene-cut-heavy clip shows burst-smoothing best
 
 # A/B the shaping, same input — watch the wire + the numbers:
 $FF -y -ss 2 -t 8 -i $SRC/motion.mkv -c:v libx264 -b:v 3770k -minrate 3770k -maxrate 3770k \
    -bufsize 3770k -x264-params nal-hrd=cbr:vbv-maxrate=3770:vbv-bufsize=3770 \
    -c:a aac -b:a 128k -f mpegts -muxrate 4M -cbr_hold 0   /tmp/hold0.ts
 # repeat with -cbr_hold 100 -> /tmp/hold100.ts, then:
-python3 /home/USER/cbr/cbr/tools/tsmeasure.py /tmp/hold0.ts   --muxrate 4000000
-python3 /home/USER/cbr/cbr/tools/tsmeasure.py /tmp/hold100.ts --muxrate 4000000
+python3 tools/tsmeasure.py /tmp/hold0.ts   --muxrate 4000000
+python3 tools/tsmeasure.py /tmp/hold100.ts --muxrate 4000000
 ```
 What to look for in the JSON: `skew_ms_min/max` (receiver buffer band — hold=0
 spans ~600 ms high near 700; hold=100 stays near 0..100), `size_over_expected_pct`
@@ -135,7 +132,7 @@ diffs two runs.
 One command does the whole A/B:
 
 ```
-cd /home/USER/cbr/cbr && ./test.sh -i input.mkv -br 4M
+./test.sh -i input.mkv -br 4M   # from the repo root
 # -> input_old_cbr.ts (pre-patch behavior) + input_new_cbr.ts (-cbr_hold 100),
 #    both H.264 video + 128k fdk_aac (falls back to native aac), then prints a
 #    skew/side table. FFMPEG_OLD=/path/to/unpatched/ffmpeg ./test.sh ... to
@@ -263,7 +260,7 @@ Measured (180 s × 3 inputs × {1,3,8M} × old/new, submission-base binary):
 
 ## How to run this for right CBR — step by step
 
-**0. Binary.** Use `/home/USER/cbr/cbr/build/ffmpeg` (or `build/fork/ffmpeg`) —
+**0. Binary.** Use the [release binary](https://github.com/suedenglehem/ffmpeg_cbr/releases/tag/cbr-hold-v1) or build it yourself from `upstream/*.patch` —
 plain upstream ffmpeg has no `cbr_hold` and no SVT-AV1 `prediction-structure`.
 
 **1. Pick the muxrate `M`, then the video bitrate `B = M − 230 k`** (audio
@@ -274,7 +271,7 @@ plain upstream ffmpeg has no `cbr_hold` and no SVT-AV1 `prediction-structure`.
 for other M just scale the two numbers (`M=1M` → `B=770k`; `M=10M` → `B=9770k`):
 
 ```
-M=4M; B=3770k; V=3770; F=/home/USER/cbr/cbr/build/ffmpeg; HOLD=100
+M=4M; B=3770k; V=3770; F=./ffmpeg; HOLD=100   # F = release binary
 
 # H.264
 $F -i in.mp4 -c:v libx264 -b:v $B -minrate $B -maxrate $B -bufsize $B \
@@ -300,7 +297,7 @@ $F -i in.mkv -c copy -f mpegts -muxrate $M -cbr_hold $HOLD out.ts
 
 **3. Verify the wire is actually CBR** (seconds per file, no decode needed):
 ```
-python3 /home/USER/cbr/cbr/tools/tsmeasure.py out.ts --muxrate 4000000
+python3 tools/tsmeasure.py out.ts --muxrate 4000000
 ```
 Healthy CBR: `size_over_expected_pct` ≈ 100 (±1), `pcr_gap_max_ms` < 100 (spec
 max; ~21 here), `skew_ms_min/max` ≈ [−15, 100] with hold=100 (with `-cbr_hold 0`

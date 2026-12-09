@@ -20,3 +20,5 @@ tests/output/
 tests/batch.log
 release/*
 !release/notes.md
+HANDOFF.md
+build/README
