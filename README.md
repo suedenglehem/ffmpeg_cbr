@@ -219,11 +219,12 @@ link feels. `tests/make_bench.sh` builds the long harness:
 
 - `tests/make_bench.sh` — creates `tests/input/bench_{360p,720p,1080p}.mp4`
   (each exactly **180 s**, hard-gated: the script aborts if ffprobe says
-  179.5–180.5 s fails; sources are looped from `src_clips/`), then runs
-  `test.sh` on every input at **1, 3, 8 Mbps**, old vs new, into
-  `tests/output/<rate>/<input>_{old,new}_cbr.ts`, and profiles each output.
-  Override the NEW-arm binary with `FFMPEG=...` (used to point at
-  `build/fork/ffmpeg`).
+  179.5–180.5 s fails; sources are looped from `src_clips/` — drop any
+  video `motion.mkv` + audio `audio.m4a` (and friends the script names)
+  in there), then runs `test.sh` on every input at **1, 3, 8 Mbps**, old
+  vs new, into `tests/output/<rate>/<input>_{old,new}_cbr.ts`, and profiles
+  each output.  Override the NEW-arm binary with `FFMPEG=/path/to/ffmpeg`
+  (e.g. your own patched build).
 - `tests/rateprofile.py OUT.ts --muxrate M` — per-window rate profiler with
   **two views**, both essential (this distinction bit us once — see below):
   1. **PCR-keyed windows** (cols 2–8): bytes per window of the muxer's
