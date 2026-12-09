@@ -2,6 +2,8 @@
 # Build 3 x 180-second bench inputs (different resolution + source bitrate),
 # A/B transcode each to 1/3/8 Mbps CBR with test.sh (outputs land in
 # tests/output/<BR>/), then profile 1-second-rate constancy of every output.
+# Needs ./src_clips/ inputs (motion.mkv static.mkv cut.mkv audio.m4a) — any
+# content; they are looped to exactly 180 s with a hard duration gate.
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$ROOT"
