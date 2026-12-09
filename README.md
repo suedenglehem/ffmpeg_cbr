@@ -138,6 +138,22 @@ cd /home/USER/cbr/cbr && ./test.sh -i input.mkv -br 4M
 #    -cbr_hold 0 for the old arm (default path is byte-identical to unpatched).
 ```
 
+**Checking validity yourself — two things that will bite:**
+
+1. **Never use ffmpeg/ffprobe demuxing as the validity check.** The TS
+   demuxer silently *repairs* `dts < pcr` (mpegts.c:1436), so an invalid
+   stream demuxes "clean" with zero warnings. The ground truth is
+   `tools/tsvalidate.py FILE` (per-PID `dts >= pcr`, non-decreasing PCR,
+   gaps ≤ 100 ms; `OK`/`BAD` + event counts) — batch:
+   `for f in *.ts; do python3 tools/tsvalidate.py "$f"; done`
+2. **A `BAD` line in the OLD arm is usually the fill ratio, not the muxer
+   choice.** Above 100% fill (encoder payload > muxrate — check
+   `size_over_expected_pct` from tsmeasure) the default path produces
+   genuinely invalid TS (thousands of `dts<pcr` per 180 s); `-cbr_hold`
+   stays clean on the same input. Below 100% fill both arms are valid —
+   only the skew band differs. So classify any failure by fill before
+   blaming either arm.
+
 ## test.sh — what it does, explained
 
 `./test.sh -i inputfile.ext -br TARGET` encodes the *same* input twice — once
