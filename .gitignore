@@ -18,3 +18,5 @@ __pycache__/
 tests/input/
 tests/output/
 tests/batch.log
+release/*
+!release/notes.md
