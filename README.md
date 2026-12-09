@@ -16,10 +16,10 @@ New muxer option: `-cbr_hold <ms>` (default 0 = upstream behavior).
 - Adds the missing cap: payload beyond `mux_rate × (media_time + hold)` is queued per
   stream and released later as whole PES packets (one AU = one PES, timestamps
   never rewritten, per-PID order never broken — ISO 13818-1 legal).
-  Burst excess becomes bounded latency (≤ hold), not rate excess.
-- Null stuffing subtracts the queued backlog when deciding how much to pad, so a
-  later release can't land on an already-padded wire (without it: +9% oversized
-  output on real footage).
+  Burst excess becomes bounded latency (≤ hold), not rate excess. The budget is
+  charged against **payload bytes only** — null padding keeps owning the total-rate
+  side, so padding can never starve payload (Fix 3) — and no stream's PCR is ever
+  allowed to overtake its own next DTS (Fix 8).
 - Encoder sustained average > muxrate ⇒ bucket saturates ⇒ queue flushes in
   order, then pass-through (never stalls, drops or reorders — a muxer cannot
   delete bytes; the queue is bounded ~5 s of muxrate, min 1 MB per stream).
@@ -27,7 +27,7 @@ New muxer option: `-cbr_hold <ms>` (default 0 = upstream behavior).
 Also patched: `libsvtav1.c` exposes `prediction-structure` (SVT-AV1 v4 CBR requires
 LOW_DELAY and offered no way to set it — AV1 CBR was unreachable from ffmpeg).
 
-## What exactly was changed (code-level, `mpegtsenc.c` +240/−9, `libsvtav1.c` +7)
+## What exactly was changed (code-level, `mpegtsenc.c` +259/−11, `libsvtav1.c` +7)
 
 **Fix 1 — hidden buffer band (init).** Upstream default `max_delay=700ms` prefills
 PES timestamps by 2×700 ms and lets PCR lag media by 700 ms: receivers must hold
@@ -35,20 +35,27 @@ PES timestamps by 2×700 ms and lets PCR lag media by 700 ms: receivers must hol
 `s->max_delay = min(max_delay, cbr_hold)` — band shrinks to 2×hold, null stuffing
 paces the wire against the media clock continuously instead of pre-bursting.
 
-**Fix 2 — the missing cap (gate on every PES write).** Per stream: a clock derived
-from the stream's DTS (90 kHz wire time), budget
-`allow = mux_rate × (clock + hold − bytes_written)`. Payload that would lead the
-media clock by > hold ms goes into a per-stream FIFO and is released when the
-budget recovers. Burst excess becomes ≤ hold ms of *latency*, never rate excess.
-Release is whole-PES: one AU = one PES, timestamps never rewritten, per-PID order
-never broken (ISO 13818-1 legal at every instant).
+**Fix 2 — the missing cap (gate on every PES write).** Global media clock = max
+DTS seen (90 kHz); budget `allow = mux_rate × (clock + hold) − payload_bytes_written`
+— charged against **payload released through the gate**, never total wire bytes.
+Payload that would lead the media clock by > hold ms goes into a per-stream FIFO
+and is released as the budget recovers. Burst excess becomes ≤ hold ms of
+*latency*, never rate excess. Release is whole-PES: one AU = one PES, timestamps
+never rewritten, per-PID order never broken (ISO 13818-1 legal at every instant).
 
-**Fix 3 — null-padding must subtract the backlog.** Naive padding decides null
-bytes from `delay` alone; but nulls then fill the wire *while payload is held*,
-and the later release lands on top of the padded wire: +9% oversized output on
-real footage (109% where 100% is correct). Padding condition now subtracts
-`cbr_queued_time(stream)` — measured back to 100.08%. (Bug found by real-content
-A/B testing, not by synthetic cases.)
+**Fix 3 — the gate budget must not count null padding.** This one took two
+iterations. v1 charged total wire bytes and suppressed padding by the queued
+backlog; that fixed a real +9% oversize, but on streams whose payload rate
+sits *below* the muxrate (e.g. 900 k payload on a 1 M wire) the null regulator
+pacing the wire to `clock + delay` kept `allow ≈ 0` forever: payload accumulated
+a permanent backlog equal to the whole queue, payload arrived up to 700 ms late,
+and — because the null PCR packets kept advancing on the wire clock — released
+payload violated `dts ≥ pcr` (invalid TS). Charging **payload bytes only** kills
+both failure modes at once: the null regulator paces the total wire exactly as
+upstream (CBR total preserved, no oversize since padding can never double-write
+payload's slots), and payload always drains at muxrate. Verified: 180 s
+360 p@1 M goes from `[-727,+99] ms + dts<pcr warnings` to `[-110,+99] ms`,
+zero warnings.
 
 **Fix 4 — bounded memory, guaranteed no stall.** Queue cap per stream
 `max(1 MB, ~5 s of muxrate)`; on overflow or OOM: flush queue in order, then
@@ -67,6 +74,30 @@ flush-before-write).
 (0=ALL_INTRA, 1=LOW_DELAY, 2=RANDOM_ACCESS = `EbAvPredictionStructure`). Without
 it SVT-AV1 refuses `rc=2` (CBR) and no token existed to satisfy that — AV1 CBR
 was unreachable through ffmpeg.
+
+**Fix 8 — a stream's PCR may never overtake its own next DTS.**
+`ISO 13818-1: dts ≥ pcr`, else "TS is invalid". The all-PCR-streams loop stamps
+PCR-only packets with the wire clock; when a stream's payload sits in the gate
+queue (or bursts ahead of it), that PCR passes the stream's next written DTS.
+Only showed up once tests were long *and* underfilled (180 s, payload < muxrate):
+186 warnings in the 1 M runs. Each stream's PCR is now capped at
+`300 × dts_cap`, where `dts_cap` is the current PES's DTS for the stream being
+written, else its queue-head DTS, else its last-written DTS; embedded PCRs get
+the same `min(pcr, 300×dts)` clamp. Capping the current stream by its
+*last-written* DTS instead starves the PCR and reopens 500–640 ms PCR gaps —
+the cap must track the DTS about to be written. Two rounds were needed:
+round 1 capped the loop's decision value but `mpegts_insert_pcr_only()`
+still stamped packets with the raw wire clock internally — under backlog
+that put the *emitted* PCR ahead of queued DTS again (and made PCR within
+one PID oscillate between wire and media clocks: non-monotonic). Round 2
+passes the capped value into the writer itself. The demuxer cannot catch
+this class of bug — it silently rewrites bad timestamps (mpegts.c:1436) —
+so `tools/tsvalidate.py` (per-PID `dts ≥ pcr`, PCR monotonicity, ≤100 ms
+period) is the ground truth here. With both rounds in: every config
+including the 503%-overshoot SVT scene-cut stream validates 0/0/0; the
+same content through the *default* upstream path has 243 `dts < pcr`
+violations with PCR leading payload by up to 39.7 s — cbr_hold fixes an
+upstream-invalid case, not only jitter.
 
 All of it behind `cbr_hold` default 0 = upstream path, byte-identical (remux md5
 verified). Out of scope, stated openly: encoders that themselves exceed muxrate
@@ -153,14 +184,61 @@ motion_new_cbr.ts         100.31%           [0,100]      21
   **both** rows → the patch doesn't change the rate, only *when* bytes land.
 - `skew_ms[min,max]`: how far a packet's arrival drifts ahead/behind perfect
   pacing = the receiver buffer you must afford. Old spans ~600 ms (bursts then
-  gaps); new sits near `[-hold, +hold]` → that is the entire point. On
-  scene-cut-heavy content the late end can reach ~-260 ms: a scene-change IDR
-  is one huge PES and the hold queue releases a PES whole, never mid-unit.
+  gaps); new sits near `[-hold, +hold]` → that is the entire point. Measured
+  late end on scene-cut-heavy 180 s content: ~-113 ms (≈1.15×hold) — the
+  queue releases a PES whole, never mid-unit, and a scene-change IDR costs
+  one extra PES duration of delay, not more.
 - `pcr_ms` (`pcr_gap_max_ms`): largest PCR gap; < 100 ms = MPEG-TS spec-legal.
 
 Caveats: encodes overwrite existing outputs (`-y`); x264 is not
 bit-reproducible between runs, so compare each run's *own* two rows, not a
 row against yesterday's file.
+
+## tests/ — 3-minute A/B bench (rate constancy)
+
+`test.sh` runs are seconds long; rate drift over minutes is what a broadcast
+link feels. `tests/make_bench.sh` builds the long harness:
+
+- `tests/make_bench.sh` — creates `tests/input/bench_{360p,720p,1080p}.mp4`
+  (each exactly **180 s**, hard-gated: the script aborts if ffprobe says
+  179.5–180.5 s fails; sources are looped from `src_clips/`), then runs
+  `test.sh` on every input at **1, 3, 8 Mbps**, old vs new, into
+  `tests/output/<rate>/<input>_{old,new}_cbr.ts`, and profiles each output.
+  Override the NEW-arm binary with `FFMPEG=...` (used to point at
+  `build/fork/ffmpeg`).
+- `tests/rateprofile.py OUT.ts --muxrate M` — per-window rate profiler with
+  **two views**, both essential (this distinction bit us once — see below):
+  1. **PCR-keyed windows** (cols 2–8): bytes per window of the muxer's
+     *declared clock* — what the decoder's compliance buffer sees. The old
+     muxer's PCR *is* its byte counter, so its PCR-keyed totals are flat BY
+     CONSTRUCTION, even when that clock is illegal (see validity below).
+     `cbr_hold` pins PCR to real media time, so the same flat wire plots
+     with variation in this view: it measures timestamps, not the link.
+  2. **Byte-position windows** (cols 9–10): slicing by bytes consumed at
+     muxrate = the **physical link**. Flat here == no wire peaks. Padding
+     is MPEG-TS's own CBR device (null PID 0x1FFF): `cbr_hold` keeps the
+     null stream flowing at exact muxrate while held payload re-times —
+     peak absorption *by* padding, not around it.
+
+Measured (180 s × 3 inputs × {1,3,8M} × old/new, submission-base binary):
+
+- **Physical wire (byte-position 100 ms stdev)**: identical between arms at
+  every rate — 0.752% @1M, 0.250% @3M, 0.052% @8M both arms. Payload byte
+  stdev: NEW slightly *smoother* than OLD (e.g. 8M: 0.053–0.058% vs
+  0.075–0.077%). **Neither arm peaks on the link.**
+- **Receiver-visible timing** (skew = dts−pcr, ms; violations counted
+  offline by `tools/tsvalidate.py` — ffmpeg's demuxer silently *repairs*
+  them, so demux warnings understate this):
+  | fill | OLD skew | OLD dts<pcr/180s | NEW skew | NEW dts<pcr |
+  |---|---|---|---|---|
+  | well-sized (1M) | [218..396, 700] | 0 | **[−97, 99]** | **0** |
+  | 101% (3M) | [−1156..−1424, 699] | 3040–3609 | **[−113, 99]** | **0** |
+  | 102% (8M) | [−2784..−2984, 699] | 4207–4302 | **[−113, 99]** | **0** |
+  i.e. once payload slightly exceeds muxrate (normal for strict-CBR), the
+  OLD output is an **invalid TS** (its byte-counter clock overtakes media,
+  leading payload by up to 2.77 s); NEW is valid with the receiver envelope
+  inside ±~113 ms (≈ hold + one PES) instead of a 700 ms–3 s swing.
+- PCR period ≤ 51 ms everywhere (ISO 13818-1 limit: 100 ms).
 
 ## How to run this for right CBR — step by step
 
@@ -249,40 +327,42 @@ repeated x264 runs give different ES bytes — but metrics are: re-muxing the sa
 grid with the pre/post-patch binaries drifts <0.2% size, <5 ms skew.)
 
 ## Measured results (27-config matrix; each run re-encodes — noise floor above)
-Canonical matrices `results/rbase4` (hold=0) vs `results/final4` (hold=100) —
-both encoded with the **recommended recipes above** (x265 `veryfast` included),
-so the table below is reproducible straight from this README. 20 **well-sized**
-configs (7 excluded, encoder output itself exceeds muxrate by >3%: svtav1 cut×3,
-svtav1 motion 1M/10M, x264 cut 4M/10M — no muxer setting fixes those). Earlier
-matrices (`final3`/`pbase`, `x265vf`, `ph*`) are history: `final3` used the
-old x265 preset and its zero-regression claim did not survive reproduction.
-- Receiver buffer (skew PCR↔dts spread): aggregate mean **353→225 ms**,
-  per-config mean **−41%** (best −58%), **19/20 configs improve**. The one
-  regression (x265 cut @1M, 565→844 ms, verified same-stream) is the known
-  trade: bursts at ~1.3× muxrate build queue backlog bigger than the prefill
-  saving — exactly the undersized-headroom case; the same content at 4M
-  improves 505→360 ms. **100 is the recommended value** (see sweep above).
-- Real footage (20 s of `/home/USER/cbr/encodes/303.mkv`, x264 3.77M + aac @ 4M
-  muxrate): size_over_expected 100.08%, p95 1.13%, decode clean; worst single-
-  sided skew excursion 700→346 ms (gate queue granularity: a full scene-cut
-  frame must fit the budget, so bursts turn into ~hold+frame-time of latency).
-- Output validity: all 54 files (both matrices) pass `ffmpeg -v error -xerror
-  -i x.ts -f null -` with zero errors; whole-PES queue (one AU = one PES, no
-  timestamp duplication) and a queue that flushes in order when saturated (no
-  reordering).
-- Wire flatness (0.1 s windows): unchanged by design — nulls already pace the
-  wire; p95 mean 1.6% both arms, err_max ≤ 1.9% at 4–10 M.
-  `cbr_hold` shapes *when* payload is delivered (skew/latency), not bytes/window.
-- rxbuf_peak (payload delivered ahead of media clock): mean 85→75 KB —
-  dominated by encoder burstiness; the gate converts bursts into ≤ hold ms of
-  latency instead of wire excess.
-- Added latency: ~2×hold (≈200 ms) replacing upstream 1.4 s prefill → **−1.2 s E2E**
-- PCR gaps ≤ 24.1 ms in all configs (H.222 ≤ 100 ms ✓)
-- x265 (`-preset veryfast`) paces itself better than the old `fast` preset, so
-  its columns move less than x264/AV1's; the headline −41% is carried by the
-  burstier deliveries. `cbr_hold` helps exactly in proportion to how bursty the
-  delivered payload is, and stays out of the way otherwise (also a no-op on
-  VBR remuxes already well below muxrate).
+Canonical matrices `results/rbase6` (hold=0) vs `results/final6` (hold=100) —
+both encoded with the **recommended recipes above** (x265 `veryfast` included)
+on the submission-base binary, so the table below is reproducible straight
+from this README. 20 **well-sized** configs (7 excluded where the encoder
+output itself exceeds muxrate by >3%: svtav1 cut×3, svtav1 motion 1M/10M,
+x264 cut 4M/10M — no muxer setting fixes those). Earlier matrices
+(`final3`/`pbase`, `x265vf`, `ph*`, `rbase4`/`final4`, `rbase5`/`final5`) are
+history: `final3` used the old x265 preset, and `final4`/`final5` predate the
+payload-only budget + PCR-bytes fixes (Fixes 3/8) — do not quote their
+numbers.
+- Receiver buffer (skew = dts−pcr spread, per-config mean over the 20
+  well-sized): **354→167 ms (−53%)**. The residual is whole-PES release
+  granularity (a scene-cut IDR must release as one unit), bounded by
+  hold + one PES duration — bench measurement: ±~100–113 ms across nine
+  180 s runs. **100 is the recommended value** (see sweep above).
+- **Validity (the part the old matrices could not see — see tsvalidate
+  caveat): 27/27 final6 outputs clean** — zero `dts < pcr`, zero
+  non-monotonic PCRs, every PCR gap ≤ 52 ms. Every OLD config whose
+  payload runs >100% of muxrate was an *invalid TS* (bench: 3040–4302
+  `dts<pcr` events per 180 s, clock leading payload by up to 2.77 s;
+  SVT-overshoot content: up to 39.7 s — upstream default path, pre-existing
+  upstream defect that `cbr_hold` also fixes).
+- Wire flatness (byte-position windows, col 9–10 of the bench table):
+  unchanged by design — the null stream paces the link; both arms identical
+  (stdev 0.05–0.75% per rate). `cbr_hold` shapes *when* payload is delivered
+  (skew/validity), not bytes/window; the PCR-keyed `win_err_p95` column
+  rising on oversized configs is payload re-timing inside the hold band,
+  not link variation.
+- rxbuf_peak (payload delivered ahead of media clock): well-sized mean
+  85→85 KB (unchanged — dominated by encoder burstiness; OLD's real cost is
+  the 700 ms prefill in skew terms, not payload-ahead), oversized ~3.6 MB
+  both arms (encoder defect: 135–503% overshoot; muxer cannot delete bytes).
+- Added latency: ~2×hold (≈200 ms) replacing upstream 700 ms prefill
+  (+ multi-second backlog once oversized) → typical **−0.5 s E2E**
+- PCR gaps ≤ 52 ms in all configs (H.222 ≤ 100 ms ✓; the cap machinery
+  widens the gap vs OLD's 22 ms mean — still half the legal limit).
 - (Earlier smoke notes quoted err_max 40%→0.6% for hold=50 — artifact of partial
   head/tail windows; `tsmeasure.py` now normalizes by window coverage.)
 

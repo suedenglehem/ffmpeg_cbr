@@ -75,4 +75,4 @@ done
 echo
 echo "Both files have the SAME average wire rate; compare the skew column —"
 echo "OLD needs ~700 ms of receiver buffer, NEW within ~[$((-3*HOLD-60)),${HOLD}] ms"
-echo "(scene-cut content: a giant IDR PES releases as one unit -> late end ~2.5x hold)."
+echo "(scene-cut content: a giant IDR PES releases as one unit -> late end ~1.15x hold)."

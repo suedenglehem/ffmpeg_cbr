@@ -1,27 +1,44 @@
-Upstream submission kit — generated 2026-12-08, NOT SENT.
+Upstream submission kit — generated 2026-12-09, NOT SENT.
 
 0001  avformat/mpegts: cbr_hold (the CBR fix)      + doc/muxers.texi entry
 0002  avcodec/libsvtav1: prediction-structure       + doc/encoders.texi entry
 
-Verified: git apply --check OK; no added lines >80 cols;
-tools/check_commit_msg.sh OK (messages extracted to /tmp/msg{1,2}.txt);
-default-path byte-identical regression re-verified (remux md5 68cc971d…).
-Shipped build = results/rbase4 (hold=0) + results/final4 (hold=100) matrices,
-encoded with the README's recommended recipes (reproducible); 54/54
-mux+measure+bit-exact-copy-remux clean; video-forced decode (`-map 0:v`)
-36/36 on h264/h265 both arms — AV1-in-TS has no codec mapping in FFmpeg's
-TS demuxer (fails identically with cbr_hold=0: upstream gap, not this
-patch), AV1 ES verified preserved bit-exact by extraction md5 — re-measured
-2026-12-08 on a binary built from the submission base
-(the decode sweep + real-footage tests caught and killed three bugs: same-ts
-duplicate PES from splitting, queue-cap reordering, and null-padding
-double-counting held payload — all fixed, see HANDOFF). The patch message's
-stats are final4's: 20 well-sized configs, −41% mean per-config, 19/20
-improve, and the ONE regression (undersized-headroom case) is stated openly
-in the message — do not "tidy" that honesty away. Queue-cap path tested with a
-5x overshoot (warns once, flushes in order, passes through, completes clean).
-Real footage (20 s x264+aac @ muxrate 4M): size 100.08%, p95 1.13%, clean
-decode. Hold sweep (50/100/200/500, older recipe) supports 100 as optimum.
+Kit chain: cbr_hold commit aabeeaca77, prediction-structure commit 44dbe87c63
+(git am of the two mboxes onto vanilla master 21e6c1f57d reproduces this tree
+exactly — verified 2026-12-09).
+Verified: git am of both mboxes onto vanilla clean; no added lines >80 cols
+(a 2nd continuation line was added 2026-12-09 to rewrap an 82-col call;
+disassembly vs the tested build differs ONLY in av_assert __LINE__ immediates,
++1 shifts — behaviorally identical); tools/check_commit_msg.sh OK on the
+messages as committed; default-path byte-identical regression re-verified on
+the FINAL packaged binary (1080p input remux: -cbr_hold 0 == system ffmpeg
+n9.0.2-7-g49979d6771, md5 0b7a60aa…, same file hold=100 -> tsvalidate 0/0/0
+while the default arm shows 5398 dts<pcr events — the validity fix in one
+line).
+Shipped test data = results/rbase6 (hold=0) + results/final6 (hold=100)
+matrices on the README's recommended recipes, plus the 180 s bench
+(tests/summary.csv). final6: 27/27 tsvalidate clean (per-PID dts>=pcr,
+non-decreasing PCR, PCR gaps <=52 ms); h264/h265 decode sweep 18/18 with
+-xerror; AV1 ES bit-exact (md5 65afd74a… both sides after per-AU temporal
+delimiter normalization — mpegtsenc replaces those OBUs by design; the old
+arm's earlier 36/36 decode and extraction checks remain valid since the
+default path is byte-identical). rbase6 (upstream default): 4/27 INVALID —
+per-PID dts<pcr, lead to 39.7 s, all in svtav1-overshoot configs; note
+FFmpeg's TS demuxer silently repairs dts<pcr (mpegts.c:1436), so demux
+warnings undercount — tools/tsvalidate.py is the ground truth.
+Bench envelope: skew [−97,99] ms @1M, [−113,99] @3M/8M vs old [218..396,699]
+@1M and [−1156..−2984,699] with 3040–4302 dts<pcr events/180 s @3M/8M;
+true 47%-underfill remux: [462,700] ms -> [−44,100] ms.
+The patch message's stats are rbase6/final6's: 20 well-sized configs,
+354→166 ms mean per-config (−53%), 20/20 improve; payload-overshoot configs
+are excluded from that mean and stated openly in the message, and the
+upstream default's validity failures are stated too — do not "tidy" that
+honesty away. Wire flatness is measured two ways (PCR-keyed and
+byte-position windows; README explains why the byte-position view shows old
+and new identical at 0.75%/0.25%/0.05% stdev — quote both). Queue-cap
+passthrough path exercised by the SVT 503%-overshoot configs (final6
+svtav1_cut_*: warns once, flushes in order, passes through; tsvalidate
+clean). Hold sweep (50/100/200/500, older recipe) supports 100 as optimum.
 
 To send (requires ffmpeg-devel subscription — post unsubscribed bounces):
   # 0. one-time setup on this box: git-send-email is NOT installed here
@@ -51,7 +68,7 @@ nothing by default, which is the strong point). Patch 2 is a small fix,
 likely accepted as-is; cross-reference the SVT-AV1 user guide rc=2
 LOW_DELAY requirement if asked.
 
-Base (verified 2026-12-08): both mboxes apply CLEAN on vanilla FFmpeg master
+Base (re-verified 2026-12-09 with the final mboxes): both mboxes apply CLEAN on vanilla FFmpeg master
 21e6c1f57dddf976a441c05c89b3275727821af6 (git worktree + git apply --check).
 Patch 1 was rebased onto vanilla (the fork tree lags master: upstream added
 stream_groups fields in MpegTSWriteStream right where the queue fields go —

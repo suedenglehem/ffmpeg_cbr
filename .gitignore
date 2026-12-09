@@ -13,3 +13,8 @@ src_clips/
 /*_new_cbr.ts
 /*.m01.json
 __pycache__/
+
+# bench media + generated outputs (scripts/summary stay tracked)
+tests/input/
+tests/output/
+tests/batch.log

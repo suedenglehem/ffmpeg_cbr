@@ -29,6 +29,8 @@ def parse(path):
     pcrs = []        # (idx, pcr27)
     pes = []         # (idx, pid, ts90)
     pcr_pids = set()
+    last_pcr_pid = {}    # per-PID PCR spec check (ISO 13818-1: period <= 100 ms per PID)
+    max_gap = 0.0
     is_payload = bytearray(n)
     is_null = bytearray(n)
     pids = [0] * n
@@ -60,6 +62,12 @@ def parse(path):
         if pcr27 is not None:
             pcrs.append((idx, pcr27))
             pcr_pids.add(pid)
+            lp = last_pcr_pid.get(pid)
+            if lp is not None and pcr27 >= lp:
+                g = (pcr27 - lp) / 27e6
+                if g > max_gap:
+                    max_gap = g
+            last_pcr_pid[pid] = pcr27
         if afi & 1:
             is_payload[idx] = 1
             if pid == NULL_PID:
@@ -78,12 +86,13 @@ def parse(path):
         pids[idx] = pid
         idx += 1
     return dict(n=n, pcrs=pcrs, pes=pes, pcr_pids=pcr_pids, pids=pids,
-                is_payload=is_payload, is_null=is_null)
+                is_payload=is_payload, is_null=is_null, max_gap=max_gap)
 
 
 def metrics(path, muxrate, win=0.1):
     r = parse(path)
     n, pcrs = r['n'], r['pcrs']
+    max_gap = r['max_gap']
     pidx = [i for i, _ in pcrs]
     pt = [t for _, t in pcrs]
 
@@ -95,15 +104,17 @@ def metrics(path, muxrate, win=0.1):
 
     win_bytes, win_null, win_cov = {}, {}, {}
     Wu = max(1, int(round(win * 1e6)))           # window in integer µs
-    max_gap = 0.0
+    # NOTE: pcr_gap_max_ms is computed per-PID during parsing (above), as the
+    # ISO 13818-1 100 ms period limit applies per PID. Do NOT compute it from
+    # the global pcrs list: adjacent PCR packets of different PIDs can carry
+    # legitimately diverged clocks (wire-paced vs media-paced), which would
+    # show up as fake multi-second "gaps".
     for k in range(len(pcrs) - 1):
         i0, t0 = pcrs[k]
         i1, t1 = pcrs[k + 1]
         t1 = max(t1, t0)
         b = cum[i1] - cum[i0]
         nu = cumn[i1] - cumn[i0]
-        dur = (t1 - t0) / PCR_TB
-        max_gap = max(max_gap, dur)
         # integer microsecond windows (exact, always advances)
         t0u, t1u = t0 // 27, t1 // 27
         if t1u <= t0u:

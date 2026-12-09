@@ -14,10 +14,22 @@ H.264/H.265/AV1 payloads. Two independent patches:
    always stays one PES, timestamps are never rewritten, per-PID order
    is never broken; the queue is bounded per stream and past the bound
    it flushes then passes through, so the muxer never stalls, drops or
-   reorders.  On 20 well-sized configs the receiver buffer swing drops
-   by 41% on average (19 of 20 improve; the one that does not runs
-   encoder bursts at ~1.3x muxrate and is stated openly in the patch
-   message).  Outputs demux/re-mux bit-exactly; H.264/H.265 decode
+   reorders.  On 20 well-sized configs the receiver buffer skew band
+   tightens from ~700 ms prefill+burst to ~[-113,+99] ms: mean spread
+   354 -> 166 ms (-53%), all 20 improve; configs where the encoder
+   overshoots muxrate are excluded from that mean and called out in the
+   patch message.  It also fixes a validity problem of the default
+   path at fill > 100% of muxrate: the PCR-keyed clock runs ahead of
+   the wire by up to ~2.8 s and timestamps land below their own PCR
+   (dts < pcr on the media PIDs, thousands of events per 180 s in my
+   bench and 4/27 matrix configs; the TS demuxer silently repairs
+   these so they are easy to miss) - with cbr_hold the media clock is
+   media-based and all outputs validate (per-PID dts >= pcr,
+   non-decreasing PCR, PCR gaps <= 52 ms).  Measured two ways: PCR-
+   keyed windows show the skew tightening, byte-position windows show
+   the wire itself equally flat before and after - cbr_hold moves
+   payload in time inside the null-stuffing, it does not change the
+   total rate.  Outputs demux/re-mux bit-exactly; H.264/H.265 decode
    clean; AV1 ES is preserved bit-exact (note: FFmpeg's MPEG-TS
    demuxer carries no AV1 codec mapping at all today, so AV1-in-TS is
    not decodable by FFmpeg with or without this option).
