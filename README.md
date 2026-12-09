@@ -385,8 +385,16 @@ numbers.
   head/tail windows; `tsmeasure.py` now normalizes by window coverage.)
 
 ## Files
-- Patch: `ffmpeg-src/libavformat/mpegtsenc.c` (+230 lines), `libavcodec/libsvtav1.c` (+7)
-- `tools/tsmeasure.py` — TS CBR metrics; `tools/run_matrix.sh` — stress matrix;
-  `tools/compare.py` — A/B tables; `tools/README`-in-HANDOFF for pitfalls
-  (build-tree ffmpeg needs `LD_LIBRARY_PATH=$S/libav*`!).
-- `HANDOFF.md` — full decision log.
+- `upstream/0001-*.patch` — mpegtsenc.c `cbr_hold` (+259/−11);
+  `upstream/0002-*.patch` — libsvtav1.c `prediction-structure` (+7);
+  `upstream/README` + `cover.txt` — the submission kit (patched base, verify recipe).
+- [Release](https://github.com/suedenglehem/ffmpeg_cbr/releases/tag/cbr-hold-v1) — static binaries + corresponding source + SHA256SUMS
+  (release notes: `release/notes.md`).
+- `tools/tsmeasure.py` — TS CBR metrics; `tools/tsvalidate.py` — TS validity
+  (the ground-truth checks from the Gotchas section); `tools/run_matrix.sh` —
+  stress matrix; `tools/compare.py` — A/B tables.
+- `tests/make_bench.sh` — builds the 3-min bench inputs + full harness;
+  `tests/rateprofile.py` — byte-window/PCR-window rate profiles.
+- (Building FFmpeg `--enable-shared` and running from the build tree? Binaries
+  there need `LD_LIBRARY_PATH` pointed at the tree's `libav*` dirs — system
+  libs with the same SONAME silently shadow them.)
