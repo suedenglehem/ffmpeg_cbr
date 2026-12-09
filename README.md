@@ -1,6 +1,6 @@
 # MPEG-TS CBR for FFmpeg (`cbr_hold`) — 1–10 Mbps, H.264 / H.265 / AV1
 
-**Download: [ffmpeg-cbr-hold v1 release](https://github.com/suedenglehem/ffmpeg_cbr/releases/tag/cbr-hold-v1)** — prebuilt self-contained Linux x86_64 binaries (ffmpeg+ffprobe+libs), GPL corresponding source, the two patch files, SHA256SUMS.
+**Download: [ffmpeg-cbr-hold v1 release](https://github.com/suedenglehem/ffmpeg_cbr/releases/tag/cbr-hold-v1)** — static Linux x86_64 binaries (zero runtime deps), GPL corresponding source, the two patch files, SHA256SUMS.
 
 ## The problem
 `-f mpegts -muxrate N` was never fully CBR, for two reasons (both in `mpegtsenc.c`):
@@ -108,7 +108,7 @@ and the honest passthrough path, not by the muxer.
 
 ## Try it yourself (test binaries ready on this box)
 
-Off this machine, use the [v1 release bundle](https://github.com/suedenglehem/ffmpeg_cbr/releases/tag/cbr-hold-v1): same submission-base binaries with all non-glibc libs bundled (glibc ≥ 2.35 is the only requirement).
+Off this machine, use the [v1 release](https://github.com/suedenglehem/ffmpeg_cbr/releases/tag/cbr-hold-v1): the same submission-base build as fully static single binaries (no runtime deps at all).
 
 ```
 FF=/home/USER/cbr/cbr/build/ffmpeg   # vanilla-master + the 2 patches (submission-base);

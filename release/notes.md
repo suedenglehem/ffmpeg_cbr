@@ -44,16 +44,16 @@ existing `-svtav1-params` dictionary:
 
 (`rc=2` is SVT's full-CAPI CBR mode; set the same bitrate as `-b:v`.)
 
-## Binary bundle (`ffmpeg-cbr-hold-v1-linux-x86_64.tar.xz`)
+## Static binaries (`ffmpeg-cbr-hold-v1-static-linux-x86_64.tar.xz`)
 
-Self-contained: `ffmpeg`, `ffprobe`, and all non-glibc libraries (`lib/` via `$ORIGIN`
-RPATH — nothing to install). Requirement: **glibc ≥ 2.35** (Ubuntu 22.04+ / Debian 12+),
-x86_64, AVX2 or newer recommended. SVT-AV1 4.2.0-rc is included, so AV1 encoding works
-out of the box.
+Truly static: single `ffmpeg` + `ffprobe`, statically linked — **zero runtime
+requirements** beyond x86_64 Linux (not even glibc). All codecs embedded, including
+SVT-AV1 4.3.0 (AV1 encode works out of the box) and dav1d (AV1 decode). No libvmaf
+(never in this build). AVX2 or newer recommended.
 
 ```
-tar xf ffmpeg-cbr-hold-v1-linux-x86_64.tar.xz
-./ffmpeg-cbr-linux-x86_64/ffmpeg -version   # ffmpeg version N-128273-g44dbe87c63
+tar xf ffmpeg-cbr-hold-v1-static-linux-x86_64.tar.xz
+./ffmpeg -version   # ffmpeg version N-128273-g44dbe87c63
 ```
 
 ## Source / build from your own FFmpeg
@@ -67,6 +67,13 @@ git checkout 21e6c1f57d          # vanilla FFmpeg master these apply to
 git am 0001-*.patch 0002-*.patch # result = tree 44dbe87c63, byte-for-byte
 ./configure && make -j$(nproc)
 ```
+
+The shipped static binaries were produced with
+`--enable-static --disable-shared --extra-ldflags=-static` plus
+`--enable-libsvtav1`/`--enable-libdav1d` against static builds of SVT-AV1 4.3.0
+(cmake, `BUILD_SHARED_LIBS=OFF`) and dav1d (meson, `default-library=static`),
+on top of the usual system `.a` packages (x264/x265/aom/vpx/lame/fdk-aac/opus/
+vorbis/webp). Same configure feature set as the dynamic kit; no libvmaf.
 
 `SHA256SUMS` covers every asset.
 
