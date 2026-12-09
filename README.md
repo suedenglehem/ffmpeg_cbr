@@ -1,5 +1,7 @@
 # MPEG-TS CBR for FFmpeg (`cbr_hold`) — 1–10 Mbps, H.264 / H.265 / AV1
 
+**Download: [ffmpeg-cbr-hold v1 release](https://github.com/suedenglehem/ffmpeg_cbr/releases/tag/cbr-hold-v1)** — prebuilt self-contained Linux x86_64 binaries (ffmpeg+ffprobe+libs), GPL corresponding source, the two patch files, SHA256SUMS.
+
 ## The problem
 `-f mpegts -muxrate N` was never fully CBR, for two reasons (both in `mpegtsenc.c`):
 1. **One-sided regulator.** Null stuffing pads the wire *up to* muxrate but nothing
@@ -106,9 +108,12 @@ and the honest passthrough path, not by the muxer.
 
 ## Try it yourself (test binaries ready on this box)
 
+Off this machine, use the [v1 release bundle](https://github.com/suedenglehem/ffmpeg_cbr/releases/tag/cbr-hold-v1): same submission-base binaries with all non-glibc libs bundled (glibc ≥ 2.35 is the only requirement).
+
 ```
-FF=/home/USER/cbr/cbr/build/ffmpeg   # vanilla-master + the 2 patches (submission-base),
-                        # self-contained; also ./build/fork/ffmpeg = your fork's build
+FF=/home/USER/cbr/cbr/build/ffmpeg   # vanilla-master + the 2 patches (submission-base);
+                        # dynamically linked (needs this box's codec libs) — for a
+                        # portable build use the release bundle, or ./build/fork/ffmpeg
                         # (libs bundled, rpath set — runs without LD_LIBRARY_PATH)
 SRC=/home/USER/cbr/cbr/src_clips   # cut.mkv (10 s scene-cut), motion.mkv, static.mkv, audio.m4a
 
