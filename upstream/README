@@ -47,9 +47,10 @@ To send (requires ffmpeg-devel subscription — post unsubscribed bounces):
   # 1. dry run (no mail leaves the machine; check headers/threading):
   git send-email --dry-run --to=ffmpeg-devel@ffmpeg.org --suppress-cc=all \
       --from='andrei <andrei.k.gml@gmail.com>' upstream/0001-*.patch upstream/0002-*.patch
-  #    (dry-run EXECUTED 2026-12-08 with git-send-email 2.43.0: both
-  #    messages Result: OK, threading headers correct. git-email is now
-  #    installed on this box.)
+  #    (dry-run EXECUTED 2026-12-09 on the FINAL mboxes with
+  #    git-send-email 2.43.0: both messages Result: OK, threading headers
+  #    correct. --dry-run performs no SMTP contact; it is not a send.
+  #    git-email is installed on this box.)
   # 2. real send. Gmail needs an app password (account password fails); put
   #    credentials in ~/.git-credentials or use --smtp-user + prompt. NOTE:
   #    the password prompt needs an interactive terminal — run this from a
@@ -80,7 +81,8 @@ stale context. If patch 1 must be regenerated, do the worktree + git apply -3
 rebase flow and re-verify apply on a vanilla worktree.
 Deeper verification (all pass, 2026-12-08): full `git am` of both mboxes on a
 vanilla worktree (not just `apply --check`); `git apply --whitespace=error-all`
-clean; patched `libavformat/mpegtsenc.o` + `libavcodec/libsvtav1.o` COMPILE
+clean (re-run on the final mboxes 2026-12-09); patched
+`libavformat/mpegtsenc.o` + `libavcodec/libsvtav1.o` COMPILE
 WITH ZERO WARNINGS on vanilla (worktree configured with the same library flags
-as the fork build); both messages pass `tools/check_commit_msg.sh` and state
-the tested base sha.
+as the fork build; re-checked 2026-12-09 on the final chain); both messages
+pass `tools/check_commit_msg.sh` and state the tested base sha.
